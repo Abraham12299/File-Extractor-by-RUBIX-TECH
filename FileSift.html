@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FileSift</title>
+<meta name="claude:search" content="FileSift is a browser tool that scans files and whole folder trees, finds exact duplicates by SHA-256 hash and near-duplicates by format (image fingerprints, text similarity, media duration, same-name versions), compares any two files side by side, and builds ZIP archives with compression stats. Everything runs locally in the browser. It resembles a duplicate file finder and archive utility in a clean blue-and-white datasheet layout.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0d14,#e9edf9);--mut:light-dark(#555d73,#9aa4c2);--zone:light-dark(#eef2ff,#121933);--line:light-dark(#d6ddf2,#26305a);--blue:#1240e0;--bt:light-dark(#1240e0,#7d97ff);--hot:light-dark(#d93a12,#ff7a52);--ok:light-dark(#0b7a43,#4cd68f);--card:light-dark(#fff,#0f1426)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.1;margin:0}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--blue);background:var(--blue);color:#fff;font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--bt);border-color:var(--line)}button.ghost:hover{border-color:var(--bt)}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+input[type=text],input[type=number],input[type=search],select{min-height:44px;font-size:16px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(--blue)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--blue);color:#fff}
+header .wrap{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 20px;padding-block:18px}
+header h1{font-size:clamp(32px,5vw,46px)}
+header p{margin:0;opacity:.88;flex:1 1 320px}
+</style>
+<header><div class="wrap"><h1>FileSift</h1><p>Find duplicate and near-duplicate files across folders, compare any two files, and pack the results into ZIP archives. Nothing is uploaded: every file stays in your browser.</p></div></header>
+
+<style>
+.top{background:var(--zone);border-bottom:1px solid var(--line)}
+.top .wrap{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;padding-block:22px}
+@media(max-width:820px){.top .wrap{grid-template-columns:minmax(0,1fr)}}
+#drop{border:2px dashed var(--bt);border-radius:14px;background:var(--card);min-height:300px;display:grid;place-items:center;text-align:center;padding:24px;transition:background .15s}
+#drop.over{background:light-dark(#dbe4ff,#1b2550)}
+#drop svg{width:86px;height:86px;color:var(--bt)}
+#drop h2{font-size:clamp(24px,3.2vw,32px);margin:8px 0 4px}
+#drop p{margin:0 0 16px;color:var(--mut)}
+.btns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.opts{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.opts h3{font-size:18px;margin-bottom:10px}
+.opts label{display:flex;gap:10px;align-items:flex-start;padding:6px 0;font-size:15px;cursor:pointer}
+.opts label small{display:block;color:var(--mut);font-size:13px}
+.opts .num{display:flex;align-items:center;gap:10px;margin-top:6px;font-size:15px}
+.opts .num input{width:110px}
+</style>
+<section class="top"><div class="wrap">
+  <div id="drop" tabindex="0" aria-label="Drop files or folders here">
+    <div>
+      <svg viewBox="0 0 96 96" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M10 26h26l7 8h43v46H10z" fill="currentColor" fill-opacity=".08"/><rect x="26" y="44" width="26" height="30" rx="3"/><rect x="40" y="38" width="26" height="30" rx="3" fill="var(--card)"/><path d="M47 50h12M47 56h12M47 62h8"/><circle cx="72" cy="70" r="9" fill="var(--card)"/><path d="M78.5 76.5 86 84"/></svg>
+      <h2>Drop files or folders here</h2>
+      <p>Nested subfolders are walked automatically and every file keeps its full path.</p>
+      <div class="btns">
+        <button id="pickFiles">Add files</button>
+        <button id="pickDir">Add a folder</button>
+        <button id="clearAll" class="ghost">Clear all</button>
+      </div>
+      <input type="file" id="fileIn" multiple hidden>
+      <input type="file" id="dirIn" webkitdirectory directory multiple hidden>
+    </div>
+  </div>
+  <div class="opts">
+    <h3>Detection</h3>
+    <label><input type="checkbox" id="optImg" checked><span>Near-duplicate images<small>Perceptual fingerprint (dHash) plus dimensions, catches resized or re-saved copies. No face recognition.</small></span></label>
+    <label><input type="checkbox" id="optTxt" checked><span>Similar documents and code<small>Ignores whitespace and case, then measures shared lines.</small></span></label>
+    <label><input type="checkbox" id="optMed" checked><span>Re-encoded audio and video<small>Matches duration, resolution and name.</small></span></label>
+    <label><input type="checkbox" id="optName" checked><span>Same name, different content<small>Spots versions such as "report (1).docx".</small></span></label>
+    <label><input type="checkbox" id="optJunk" checked><span>Skip system clutter<small>.DS_Store, Thumbs.db, desktop.ini and similar.</small></span></label>
+    <div class="num"><label for="minSize" style="padding:0">Ignore files under</label><input type="number" id="minSize" min="0" value="0" inputmode="numeric"> KB</div>
+    <div class="num"><label for="imgT" style="padding:0">Image match strictness</label><select id="imgT"><option value="4">Strict</option><option value="8" selected>Balanced</option><option value="12">Loose</option></select></div>
+    <div class="btns" style="justify-content:flex-start;margin-top:12px"><button id="rescan" class="ghost">Re-run scan</button></div>
+  </div>
+</div></section>
+
+<style>
+#prog{border-bottom:1px solid var(--line)}
+#prog .wrap{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding-block:12px}
+#prog .lab{font-weight:600;flex:1 1 240px}
+#prog .lab span{color:var(--mut);font-weight:400}
+.bar{flex:3 1 300px;height:12px;background:var(--zone);border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--blue);transition:width .12s}
+#prog[hidden]{display:none}
+</style>
+<section id="prog" hidden aria-live="polite"><div class="wrap">
+  <div class="lab" id="progLab">Working…</div><div class="bar"><i id="progBar"></i></div><button id="cancel" class="ghost">Cancel</button>
+</div></section>
+
+<style>
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:22px 0 10px}
+.stats div{background:var(--card);padding:14px 16px}
+.stats b{display:block;font:600 clamp(24px,3vw,32px)/1.1 "Space Grotesk",sans-serif}
+.stats span{color:var(--mut);font-size:14px}
+.stats .hot b{color:var(--hot)}.stats .okc b{color:var(--ok)}
+.types{display:grid;gap:6px;margin:12px 0 4px}
+.types .t{display:grid;grid-template-columns:110px minmax(0,1fr) 150px;gap:10px;align-items:center;font-size:14px}
+.types .tr{height:14px;background:var(--zone);border-radius:4px;overflow:hidden;display:flex}
+.types .tr i{background:var(--bt)}.types .tr em{background:var(--hot)}
+.types .t span:last-child{color:var(--mut);text-align:end}
+@media(max-width:520px){.types .t{grid-template-columns:80px minmax(0,1fr);}.types .t span:last-child{grid-column:1/-1;text-align:start}}
+.legend{font-size:13px;color:var(--mut)}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:-1px}
+</style>
+<main class="wrap">
+<section class="stats" id="stats">
+  <div><b id="sFiles">0</b><span>items scanned</span></div>
+  <div><b id="sDirs">0</b><span>folders processed</span></div>
+  <div><b id="sSize">0 B</b><span>total size</span></div>
+  <div class="hot"><b id="sSets">0</b><span>duplicate sets</span></div>
+  <div class="hot"><b id="sDups">0</b><span>duplicate copies</span></div>
+  <div class="okc"><b id="sSave">0 B</b><span>space you can free</span></div>
+  <div><b id="sSim">0</b><span>near-duplicate groups</span></div>
+</section>
+<div id="typesWrap" hidden><div class="legend">By file type <i style="background:var(--bt)"></i>unique <i style="background:var(--hot)"></i>duplicate copies</div><div class="types" id="types"></div></div>
+
+<style>
+.tabs{display:flex;gap:4px;border-bottom:2px solid var(--line);margin-top:22px;overflow-x:auto}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;color:var(--mut);border-radius:0;margin-bottom:-2px;white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--bt);border-bottom-color:var(--bt)}
+.tabs button span{font-weight:400;opacity:.8}
+.panel{padding:18px 0 40px}.panel[hidden]{display:none}
+.tool{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+.tool .grow{flex:1 1 220px}
+.empty{padding:40px 20px;text-align:center;color:var(--mut);background:var(--zone);border-radius:12px}
+.grp{border:1px solid var(--line);border-radius:12px;margin-bottom:14px;overflow:hidden;background:var(--card)}
+.gh{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 14px;background:var(--zone);font-size:14px}
+.gh h3{font-size:16px;flex:1 1 220px}
+.gh .tag{font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--blue);color:#fff}
+.gh .tag.k-image{background:#7a3cd6}.gh .tag.k-text{background:#0b7a43}.gh .tag.k-media{background:#b0581a}.gh .tag.k-name{background:#566079}
+.gh button{min-height:36px;padding:0 12px;font-size:14px}
+.gh code{color:var(--mut);font-size:12px}
+.row{display:grid;grid-template-columns:28px 44px minmax(0,1fr) 90px 104px auto;gap:10px;align-items:center;padding:8px 14px;border-top:1px solid var(--line);font-size:14px}
+.row.on{background:light-dark(#fff1ec,#2a1610)}
+.row .th{width:44px;height:44px;border-radius:6px;object-fit:cover;background:var(--zone)}
+.row .ic{display:grid;place-items:center;font:600 11px "Space Grotesk";color:var(--bt);text-transform:uppercase}
+.row .p{overflow-wrap:anywhere}.row .dir{color:var(--mut)}
+.row .m{color:var(--mut);font-size:12px;white-space:nowrap}
+.row .keep{font-size:12px;color:var(--ok);font-weight:600;margin-inline-start:6px}
+.row .sz,.row .dt{color:var(--mut);text-align:end;white-space:nowrap}
+.row button{min-height:36px;padding:0 10px;font-size:13px}
+@media(max-width:640px){.row{grid-template-columns:28px 44px minmax(0,1fr) auto}.row .dt{display:none}.row .sz{grid-column:3}.row button{grid-row:1;grid-column:4}}
+.more{display:block;margin:10px auto}
+</style>
+<nav class="tabs" role="tablist">
+  <button role="tab" aria-selected="true" data-tab="dups">Duplicates <span id="tDups"></span></button>
+  <button role="tab" aria-selected="false" data-tab="sim">Near-duplicates <span id="tSim"></span></button>
+  <button role="tab" aria-selected="false" data-tab="cmp">Compare</button>
+  <button role="tab" aria-selected="false" data-tab="all">All files <span id="tAll"></span></button>
+  <button role="tab" aria-selected="false" data-tab="zip">Compress</button>
+</nav>
+
+<section class="panel" id="p-dups">
+  <div class="tool">
+    <label for="keepRule">Keep one copy:</label>
+    <select id="keepRule"><option value="old">Oldest modified</option><option value="new">Newest modified</option><option value="short">Shortest path</option><option value="first">First found</option></select>
+    <button id="autoSel">Select the extra copies</button>
+    <button id="exportCsv" class="ghost">Export report (CSV)</button>
+  </div>
+  <div id="dupList"><div class="empty">Add files or a folder to start. Exact duplicates show up here, grouped by identical SHA-256 hash.</div></div>
+</section>
+
+<section class="panel" id="p-sim" hidden>
+  <p style="margin-top:0;color:var(--mut)">These files are not byte-identical but look like the same thing: a resized photo, a document with changed spacing, a re-encoded video, or another version with the same name. Check them before removing anything.</p>
+  <div id="simList"><div class="empty">No near-duplicates yet.</div></div>
+</section>
+
+<style>
+.cmpf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:end;margin-bottom:16px}
+.cmpf label{display:grid;gap:4px;font-size:14px;color:var(--mut)}
+@media(max-width:700px){.cmpf{grid-template-columns:minmax(0,1fr)}}
+.verdict{padding:14px 16px;border-radius:10px;font-weight:600;margin-bottom:14px;background:var(--zone)}
+.verdict.same{background:light-dark(#e2f6ea,#0f2a1c);color:var(--ok)}.verdict.no{background:light-dark(#fff1ec,#2a1610);color:var(--hot)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+th{color:var(--mut);font-weight:500}
+td code{font-size:12px}
+.side{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:14px 0}
+.side figure{margin:0;background:var(--zone);border-radius:10px;padding:10px;text-align:center}
+.side img,.side canvas,.side video{max-width:100%;max-height:260px;border-radius:6px}
+.side figcaption{font-size:13px;color:var(--mut);margin-top:6px;overflow-wrap:anywhere}
+.diff{font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;background:var(--zone);border-radius:10px;padding:10px 0;max-height:520px;overflow:auto}
+.diff div{padding:0 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.diff .a{background:light-dark(#dcf5e5,#103222)}.diff .d{background:light-dark(#ffe3da,#3a1a12)}.diff .s{color:var(--mut);font-style:italic}
+.meter{height:10px;background:var(--zone);border-radius:5px;overflow:hidden;margin-top:4px}.meter i{display:block;height:100%;background:var(--bt)}
+</style>
+<section class="panel" id="p-cmp" hidden>
+  <div class="cmpf">
+    <label>File A<input type="search" id="cmpA" list="pathList" placeholder="Start typing a path"></label>
+    <label>File B<input type="search" id="cmpB" list="pathList" placeholder="Start typing a path"></label>
+    <button id="cmpGo">Compare</button>
+  </div>
+  <datalist id="pathList"></datalist>
+  <div id="cmpOut"><div class="empty">Pick two files, or tick exactly two anywhere and press "Compare selected". Images get a pixel heat map, text gets a line-by-line diff, and other files get a byte-level similarity score.</div></div>
+</section>
+
+<section class="panel" id="p-all" hidden>
+  <div class="tool">
+    <input type="search" id="q" class="grow" placeholder="Filter by path or name" aria-label="Filter files">
+    <select id="fCat" aria-label="File type"><option value="">All types</option></select>
+    <select id="fDup" aria-label="Duplicate status"><option value="">Any status</option><option value="d">Duplicates only</option><option value="u">Unique only</option><option value="s">Selected only</option></select>
+    <select id="fSort" aria-label="Sort"><option value="path">Sort by path</option><option value="size">Largest first</option><option value="date">Newest first</option></select>
+    <button id="selVisible" class="ghost">Select shown</button>
+  </div>
+  <div id="allList"></div>
+</section>
+
+<style>
+.zipf{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.zipf fieldset{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0;background:var(--card)}
+.zipf legend{font:600 16px "Space Grotesk";padding:0 6px}
+.zipf label{display:flex;gap:10px;align-items:center;padding:5px 0;font-size:15px;cursor:pointer}
+.zipf label small{color:var(--mut)}
+.zres{margin-top:18px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.zres .big{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line)}
+.zres .big div{background:var(--card);padding:14px 16px}
+.zres .big b{display:block;font:600 28px/1.1 "Space Grotesk"}.zres .big span{color:var(--mut);font-size:14px}
+.zres .arc{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);background:var(--zone)}
+.zres .arc .grow{flex:1 1 200px;overflow-wrap:anywhere}
+.note{font-size:13px;color:var(--mut)}
+</style>
+<section class="panel" id="p-zip" hidden>
+  <div class="zipf">
+    <fieldset><legend>What to pack</legend>
+      <label><input type="radio" name="src" value="sel" checked> Selected files <small id="nSel">(0)</small></label>
+      <label><input type="radio" name="src" value="extra"> Duplicate copies only <small id="nExtra">(0)</small></label>
+      <label><input type="radio" name="src" value="uniq"> Unique set, one copy of each <small id="nUniq">(0)</small></label>
+      <label><input type="radio" name="src" value="all"> Everything scanned <small id="nAllZ">(0)</small></label>
+    </fieldset>
+    <fieldset><legend>How</legend>
+      <label><input type="radio" name="meth" value="deflate" checked> Compress (Deflate)</label>
+      <label><input type="radio" name="meth" value="store"> Store only, fastest</label>
+      <label><input type="checkbox" id="smart" checked> Don't re-compress JPG, MP4, ZIP and other packed formats</label>
+      <label><input type="radio" name="split" value="one" checked> One archive</label>
+      <label><input type="radio" name="split" value="top"> One archive per top-level folder</label>
+    </fieldset>
+    <fieldset><legend>Archive</legend>
+      <label for="zipName" style="display:block">File name</label>
+      <input type="text" id="zipName" value="filesift-archive" style="width:100%">
+      <p class="note">Folder paths are kept inside the ZIP. Standard ZIP limits apply: up to 4 GB and 65,535 files per archive.</p>
+      <button id="zipGo" style="width:100%">Build ZIP</button>
+    </fieldset>
+  </div>
+  <div id="zipOut"></div>
+</section>
+</main>
+
+<style>
+#selbar{position:sticky;bottom:0;background:var(--ink);color:var(--bg);z-index:5}
+#selbar .wrap{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding-block:10px}
+#selbar b{flex:1 1 200px}
+#selbar button{min-height:40px}
+#selbar button.ghost{color:var(--bg);border-color:color-mix(in srgb,var(--bg) 40%,transparent)}
+#selbar[hidden]{display:none}
+dialog{border:0;border-radius:14px;padding:0;max-width:min(920px,94vw);width:100%;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(5,8,20,.6)}
+dialog header{display:flex;gap:10px;align-items:center;background:var(--blue);padding:10px 14px}
+dialog header h3{flex:1;font-size:16px;overflow-wrap:anywhere}
+dialog .body{padding:14px;max-height:72vh;overflow:auto}
+dialog .body img,dialog .body video{max-width:100%;max-height:62vh;display:block;margin:auto}
+dialog pre{font:13px/1.45 ui-monospace,Menlo,monospace;background:var(--zone);padding:12px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+#toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:var(--blue);color:#fff;padding:10px 18px;border-radius:8px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9;max-width:90vw}
+#toast.on{opacity:1}
+footer{border-top:1px solid var(--line);color:var(--mut);font-size:13px}footer .wrap{padding-block:16px}
+</style>
+<div id="selbar" hidden><div class="wrap">
+  <b id="selInfo">0 selected</b>
+  <button id="selZip">Zip selected</button>
+  <button id="selCmp" class="ghost" disabled>Compare selected</button>
+  <button id="selCsv" class="ghost">Export list</button>
+  <button id="selNone" class="ghost">Clear selection</button>
+</div></div>
+<dialog id="dlg"><header><h3 id="dlgT"></h3><button class="ghost" id="dlgX" style="color:#fff;border-color:rgba(255,255,255,.5)">Close</button></header><div class="body" id="dlgB"></div></dialog>
+<div id="toast" role="status"></div>
+<footer><div class="wrap">Exact matches use SHA-256 (files over 64 MB are hashed as a SHA-256 tree of 16 MB chunks). Browsers cannot delete files on your disk, so FileSift selects, reports and archives; you remove the copies yourself.</div></footer>
+
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=b=>{if(!b)return'0 B';const u=['B','KB','MB','GB','TB'];const i=Math.min(4,Math.floor(Math.log(b)/Math.log(1024)));return(b/1024**i).toFixed(i?(b/1024**i<10?2:1):0)+' '+u[i]};
+const ymd=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const dur=s=>{if(!isFinite(s))return'';s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+const tick=()=>new Promise(r=>setTimeout(r,0));
+
+const EXT={image:'jpg jpeg png gif webp bmp tif tiff heic heif avif svg ico raw cr2 nef arw dng psd',video:'mp4 mov mkv avi webm m4v wmv flv 3gp mts mpg mpeg',audio:'mp3 wav flac aac m4a ogg opus wma aiff aif',document:'pdf doc docx xls xlsx ppt pptx odt ods odp rtf txt md csv tsv epub pages numbers key',code:'js ts jsx tsx mjs cjs html htm css scss less json xml yml yaml py rb php java c cpp cc h hpp cs go rs swift kt sh bat ps1 sql ini toml cfg conf log vue',archive:'zip rar 7z tar gz tgz bz2 xz iso dmg jar apk'};
+const CAT={};for(const[k,v]of Object.entries(EXT))v.split(' ').forEach(e=>CAT[e]=k);
+const CATS=['image','video','audio','document','code','archive','other'];
+const TEXTY=new Set((EXT.code+' txt md csv tsv svg rtf').split(' '));
+const DECODE=new Set('jpg jpeg png gif webp bmp avif ico'.split(' '));
+const PACKED=new Set('jpg jpeg png gif webp avif heic heif mp4 mov mkv webm m4v avi mp3 m4a aac ogg opus flac zip rar 7z gz tgz bz2 xz jar apk docx xlsx pptx odt ods odp epub dmg iso pdf'.split(' '));
+const JUNK=/^(\.DS_Store|Thumbs\.db|desktop\.ini|ehthumbs\.db|\._.*|\.localized|Icon\r?)$/i;
+const CANCEL=new Error('Cancelled');
+
+let files=[],seen=new Set(),nextId=1,selected=new Set(),exact=[],similar=[],dupOf=new Map(),busy=false,cancel=false,scanTimer=0,urls=new Map(),lastScan=null,scanned=[];
+const byId=new Map();
+
+/* ---------- adding files ---------- */
+function add(file,path){
+  path=(path||file.webkitRelativePath||file.name).replace(/^\/+/,'');
+  const key=path+'|'+file.size+'|'+file.lastModified;
+  if(seen.has(key))return;seen.add(key);
+  const name=path.split('/').pop(),dot=name.lastIndexOf('.'),ext=dot>0?name.slice(dot+1).toLowerCase():'';
+  const r={id:nextId++,file,path,name,ext,dir:path.slice(0,path.length-name.length),size:file.size,mtime:file.lastModified,cat:CAT[ext]||'other'};
+  files.push(r);byId.set(r.id,r);
+}
+async function walk(entry,prefix){
+  if(cancel)throw CANCEL;
+  if(entry.isFile){try{add(await new Promise((res,rej)=>entry.file(res,rej)),prefix+entry.name)}catch(e){}}
+  else if(entry.isDirectory){
+    const rd=entry.createReader();let batch;
+    do{batch=await new Promise((res,rej)=>rd.readEntries(res,rej));for(const e of batch)await walk(e,prefix+entry.name+'/');progress('Reading folders',0,0,files.length+' files found')}while(batch.length);
+  }
+}
+const drop=$('#drop');
+['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',async e=>{
+  const entries=[...(e.dataTransfer.items||[])].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);
+  const plain=[...e.dataTransfer.files];
+  if(busy)return toast('Please wait for the current task to finish');
+  busy=true;cancel=false;showProg(true);
+  try{if(entries.length){for(const en of entries)await walk(en,'')}else plain.forEach(f=>add(f))}
+  catch(err){if(err!==CANCEL)toast('Could not read some items: '+err.message)}
+  busy=false;queueScan();
+});
+drop.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target===drop)$('#fileIn').click()});
+$('#pickFiles').onclick=()=>$('#fileIn').click();
+$('#pickDir').onclick=()=>$('#dirIn').click();
+$('#fileIn').onchange=e=>{[...e.target.files].forEach(f=>add(f));e.target.value='';queueScan()};
+$('#dirIn').onchange=e=>{[...e.target.files].forEach(f=>add(f,f.webkitRelativePath));e.target.value='';queueScan()};
+$('#clearAll').onclick=()=>{if(busy){cancel=true;return}files=[];seen.clear();byId.clear();selected.clear();exact=[];similar=[];scanned=[];dupOf.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();lastScan=null;$('#zipOut').innerHTML='';render();toast('Cleared')};
+$('#rescan').onclick=()=>scan();
+['optImg','optTxt','optMed','optName','optJunk','minSize','imgT'].forEach(id=>$('#'+id).addEventListener('change',()=>files.length&&queueScan()));
+function queueScan(){clearTimeout(scanTimer);scanTimer=setTimeout(scan,150)}
+
+/* ---------- progress ---------- */
+let pRaf=0,pState=null;
+function showProg(on){$('#prog').hidden=!on;if(on){$('#progBar').style.width='0'}}
+function progress(stage,done,total,note){pState={stage,done,total,note};if(!pRaf)pRaf=requestAnimationFrame(()=>{pRaf=0;const s=pState;$('#progLab').innerHTML=esc(s.stage)+' <span>'+(s.total?s.done.toLocaleString()+' / '+s.total.toLocaleString():'')+(s.note?' · '+esc(s.note):'')+'</span>';$('#progBar').style.width=(s.total?Math.round(s.done/s.total*100):100)+'%'})}
+$('#cancel').onclick=()=>{cancel=true;toast('Stopping…')};
+async function pool(items,n,fn,stage){
+  let i=0,done=0;const total=items.length;progress(stage,0,total);
+  await Promise.all(Array.from({length:Math.min(n,total)},async()=>{while(i<total){if(cancel)throw CANCEL;const it=items[i++];try{await fn(it)}catch(e){if(e===CANCEL)throw e;it.err=String(e&&e.message||e)}done++;progress(stage,done,total)}}));
+}
+
+/* ---------- hashing ---------- */
+const QUICK=65536,CHUNK=16*2**20,TREE=64*2**20;
+const sha=async buf=>hex(await crypto.subtle.digest('SHA-256',buf));
+async function fullHash(f){
+  if(f.size<=TREE)return sha(await f.arrayBuffer());
+  const parts=[];
+  for(let o=0;o<f.size;o+=CHUNK){if(cancel)throw CANCEL;parts.push(new Uint8Array(await crypto.subtle.digest('SHA-256',await f.slice(o,o+CHUNK).arrayBuffer())))}
+  const all=new Uint8Array(parts.length*32);parts.forEach((p,i)=>all.set(p,i*32));return 'T'+await sha(all);
+}
+async function quickHash(f){const a=await f.slice(0,QUICK).arrayBuffer(),b=await f.slice(f.size-QUICK).arrayBuffer();const u=new Uint8Array(QUICK*2);u.set(new Uint8Array(a));u.set(new Uint8Array(b),QUICK);return sha(u)}
+
+/* ---------- format-aware signatures ---------- */
+const sc=document.createElement('canvas');sc.width=9;sc.height=8;const sx=sc.getContext('2d',{willReadFrequently:true});
+const pop=x=>{x-=(x>>>1)&0x55555555;x=(x&0x33333333)+((x>>>2)&0x33333333);return(((x+(x>>>4))&0x0F0F0F0F)*0x01010101)>>>24};
+async function imgSig(r){
+  r.ph=null;
+  const bmp=await createImageBitmap(r.file);
+  r.meta={...r.meta,w:bmp.width,h:bmp.height};
+  sx.clearRect(0,0,9,8);sx.drawImage(bmp,0,0,9,8);bmp.close&&bmp.close();
+  const d=sx.getImageData(0,0,9,8).data,g=new Float32Array(72);
+  for(let i=0;i<72;i++)g[i]=d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114;
+  let hi=0,lo=0,b=0;
+  for(let y=0;y<8;y++)for(let x=0;x<8;x++){const bit=g[y*9+x]>g[y*9+x+1]?1:0;if(b<32)hi=(hi|bit<<b)>>>0;else lo=(lo|bit<<(b-32))>>>0;b++}
+  r.ph=[hi,lo];
+}
+const hdist=(a,b)=>pop((a[0]^b[0])>>>0)+pop((a[1]^b[1])>>>0);
+const fnv=s=>{let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)}return h>>>0};
+const SEEDS=Array.from({length:32},(_,i)=>Math.imul(i+1,0x9E3779B1)>>>0);
+async function textSig(r){
+  r.lh=null;
+  const t=await r.file.text();
+  const lines=t.replace(/\r\n?/g,'\n').split('\n').map(l=>l.replace(/\s+/g,' ').trim().toLowerCase()).filter(Boolean);
+  r.norm=await sha(new TextEncoder().encode(lines.join('\n')));
+  const set=new Set();for(let i=0;i<lines.length&&i<40000;i++)set.add(fnv(lines[i]));
+  r.lh=Uint32Array.from(set).sort();
+  const mh=new Uint32Array(32).fill(0xffffffff);
+  for(const h of r.lh)for(let k=0;k<32;k++){const v=Math.imul(h^SEEDS[k],0x85ebca6b)>>>0;if(v<mh[k])mh[k]=v}
+  r.mh=mh;r.meta={...r.meta,lines:lines.length};
+}
+function jacc(a,b){let i=0,j=0,n=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){n++;i++;j++}else if(a[i]<b[j])i++;else j++}const u=a.length+b.length-n;return u?n/u:1}
+function mediaSig(r){return new Promise(res=>{
+  r.md=null;const el=document.createElement(r.cat==='video'?'video':'audio');el.preload='metadata';el.muted=true;
+  const u=URL.createObjectURL(r.file);let t;
+  const done=()=>{clearTimeout(t);el.onloadedmetadata=el.onerror=null;el.removeAttribute('src');el.load();URL.revokeObjectURL(u);res()};
+  t=setTimeout(done,6000);
+  el.onloadedmetadata=()=>{if(isFinite(el.duration)){r.md=1;r.meta={...r.meta,dur:el.duration,w:el.videoWidth||r.meta?.w||0,h:el.videoHeight||r.meta?.h||0}}done()};
+  el.onerror=done;el.src=u;
+})}
+const baseName=r=>r.name.slice(0,r.ext?-(r.ext.length+1):undefined).toLowerCase().replace(/[\s_-]*\((\d+|copy)\)$/,'').replace(/[\s_-]+(copy|kopie|copia|copie)([\s_-]*\d+)?$/,'').replace(/^copy of\s+/,'').replace(/[\s_-]+/g,' ').trim();
+function dice(a,b){if(a===b)return 1;if(a.length<2||b.length<2)return 0;const m=new Map();for(let i=0;i<a.length-1;i++){const g=a.substr(i,2);m.set(g,(m.get(g)||0)+1)}let h=0;for(let i=0;i<b.length-1;i++){const g=b.substr(i,2),c=m.get(g);if(c){h++;m.set(g,c-1)}}return 2*h/(a.length+b.length-2)}
+
+async function cluster(list,pairFn,stage){
+  const n=list.length,par=Int32Array.from({length:n},(_,i)=>i),f=i=>{while(par[i]!==i){par[i]=par[par[i]];i=par[i]}return i},pairs=[];
+  for(let i=0;i<n;i++){
+    if(i%150===0){if(cancel)throw CANCEL;progress(stage,i,n);await tick()}
+    for(let j=i+1;j<n;j++){const s=pairFn(list[i],list[j]);if(s){pairs.push([i,s]);const a=f(i),b=f(j);if(a!==b)par[a]=b}}
+  }
+  const g=new Map(),score=new Map();
+  for(let i=0;i<n;i++){const k=f(i);if(!g.has(k))g.set(k,[]);g.get(k).push(list[i])}
+  for(const[i,s]of pairs){const k=f(i);score.set(k,Math.min(score.get(k)??1,s))}
+  return[...g.entries()].filter(([,v])=>v.length>1&&new Set(v.map(r=>r.hash||'#'+r.id)).size>1).map(([k,v])=>({ids:v.map(r=>r.id),score:score.get(k)??1}));
+}
+const groupBy=(arr,fn)=>{const m=new Map();for(const x of arr){const k=fn(x);if(!m.has(k))m.set(k,[]);m.get(k).push(x)}return m};
+
+/* ---------- scan ---------- */
+async function scan(){
+  if(busy){queueScan();return}
+  if(!files.length){render();return}
+  busy=true;cancel=false;showProg(true);const t0=performance.now();
+  try{
+    const minB=(+$('#minSize').value||0)*1024,junk=$('#optJunk').checked;
+    const list=files.filter(r=>r.size>=minB&&!(junk&&JUNK.test(r.name)));
+    scanned=list;
+    progress('Grouping by size',0,0);
+    const cand=[...groupBy(list,r=>r.size).values()].filter(g=>g.length>1).flat();
+    await pool(cand.filter(r=>!r.quick),4,async r=>{if(r.size<=QUICK*2){r.hash=r.hash||await fullHash(r.file);r.quick=r.hash}else r.quick=await quickHash(r.file)},'Quick fingerprints');
+    const need=[...groupBy(cand,r=>r.size+':'+r.quick).values()].filter(g=>g.length>1).flat().filter(r=>!r.hash);
+    await pool(need,3,async r=>{r.hash=await fullHash(r.file)},'SHA-256 full hashes');
+    exact=[...groupBy(cand.filter(r=>r.hash),r=>r.size+':'+r.hash).values()].filter(g=>g.length>1).map(g=>({ids:g.map(r=>r.id),hash:g[0].hash,size:g[0].size,cat:g[0].cat})).sort((a,b)=>b.size*(b.ids.length-1)-a.size*(a.ids.length-1));
+    dupOf.clear();exact.forEach((g,i)=>g.ids.forEach(id=>dupOf.set(id,i)));
+    similar=[];
+    if($('#optImg').checked){
+      const imgs=list.filter(r=>DECODE.has(r.ext)&&r.size>0&&r.size<80e6).slice(0,6000);
+      await pool(imgs.filter(r=>r.ph===undefined),4,imgSig,'Image fingerprints');
+      const T=+$('#imgT').value,ok=imgs.filter(r=>r.ph);
+      for(const g of await cluster(ok,(a,b)=>{if(a.hash&&a.hash===b.hash)return 0;const ra=a.meta.w/a.meta.h,rb=b.meta.w/b.meta.h;if(Math.abs(ra-rb)/Math.max(ra,rb)>.12)return 0;const d=hdist(a.ph,b.ph);return d<=T?1-d/64:0},'Comparing images'))
+        similar.push({kind:'image',label:'Visually similar images',...g});
+    }
+    if($('#optTxt').checked){
+      const txt=list.filter(r=>TEXTY.has(r.ext)&&r.size>0&&r.size<=4e6).slice(0,4000);
+      await pool(txt.filter(r=>r.lh===undefined),4,textSig,'Reading text and code');
+      const ok=txt.filter(r=>r.lh);
+      for(const g of await cluster(ok,(a,b)=>{
+        if(a.hash&&a.hash===b.hash)return 0;
+        if(a.norm===b.norm)return 1;
+        if(a.lh.length<3||b.lh.length<3)return 0;
+        const ra=Math.min(a.lh.length,b.lh.length)/Math.max(a.lh.length,b.lh.length);if(ra<.6)return 0;
+        let m=0;for(let k=0;k<32;k++)if(a.mh[k]===b.mh[k])m++;if(m<20)return 0;
+        const j=jacc(a.lh,b.lh);return j>=.8?Math.min(j,.999):0},'Comparing text'))
+        similar.push({kind:'text',label:g.score>=1?'Same text, different formatting':'Mostly the same text',...g});
+    }
+    if($('#optMed').checked){
+      const med=list.filter(r=>(r.cat==='video'||r.cat==='audio')&&r.size>0).slice(0,3000);
+      await pool(med.filter(r=>r.md===undefined),3,mediaSig,'Reading media details');
+      const ok=med.filter(r=>r.md).sort((a,b)=>a.meta.dur-b.meta.dur);
+      for(const g of await cluster(ok,(a,b)=>{
+        if(a.cat!==b.cat||(a.hash&&a.hash===b.hash))return 0;
+        const dd=Math.abs(a.meta.dur-b.meta.dur);if(dd>Math.max(.6,a.meta.dur*.004))return 0;
+        if(a.cat==='video'&&a.meta.h&&b.meta.h&&Math.abs(a.meta.w/a.meta.h-b.meta.w/b.meta.h)>.03)return 0;
+        const ns=dice(baseName(a),baseName(b)),sr=Math.min(a.size,b.size)/Math.max(a.size,b.size);
+        return ns>=.6||sr>=.9?Math.max(ns,sr):0},'Comparing media'))
+        similar.push({kind:'media',label:'Same length, likely re-encoded',...g});
+    }
+    if($('#optName').checked){
+      const covered=similar.map(x=>new Set(x.ids));
+      for(const g of groupBy(list,r=>baseName(r)+'.'+r.ext).values()){
+        if(g.length<2||covered.some(c=>g.every(r=>c.has(r.id))))continue;
+        const kinds=new Set(g.map(r=>r.hash||'#'+r.id));
+        if(kinds.size<2)continue;
+        similar.push({kind:'name',label:'Same name, different content',ids:g.map(r=>r.id),score:0});
+      }
+    }
+    const order={image:0,text:1,media:2,name:3};
+    similar.sort((a,b)=>order[a.kind]-order[b.kind]||b.ids.length-a.ids.length);
+    lastScan={ms:performance.now()-t0};
+    toast(`Scan done in ${(lastScan.ms/1000).toFixed(1)} s`);
+  }catch(e){if(e===CANCEL)toast('Scan cancelled, showing partial results');else{console.error(e);toast('Scan error: '+e.message)}}
+  busy=false;showProg(false);render();
+}
+
+/* ---------- rendering ---------- */
+const url=r=>{if(!urls.has(r.id))urls.set(r.id,URL.createObjectURL(r.file));return urls.get(r.id)};
+const thumb=r=>DECODE.has(r.ext)&&r.size<40e6?`<img class="th" loading="lazy" src="${url(r)}" alt="">`:`<span class="th ic">${esc(r.ext.slice(0,4)||'file')}</span>`;
+const metaTxt=r=>{const m=r.meta||{},o=[];if(m.w)o.push(m.w+'×'+m.h);if(m.dur)o.push(dur(m.dur));if(m.lines)o.push(m.lines.toLocaleString()+' lines');return o.length?` <span class="m">${o.join(' · ')}</span>`:''};
+function row(r,keep){const on=selected.has(r.id);return`<div class="row${on?' on':''}" data-id="${r.id}"><input type="checkbox" class="pick" data-id="${r.id}"${on?' checked':''} aria-label="Select ${esc(r.path)}">${thumb(r)}<div class="p"><span class="dir">${esc(r.dir)}</span><b>${esc(r.name)}</b>${metaTxt(r)}${keep?'<span class="keep">keep</span>':''}</div><span class="sz">${fmt(r.size)}</span><span class="dt">${ymd(r.mtime)}</span><button class="ghost pv" data-id="${r.id}">Preview</button></div>`}
+function keeper(ids){const rs=ids.map(i=>byId.get(i)),rule=$('#keepRule').value;const k={old:(a,b)=>a.mtime-b.mtime,new:(a,b)=>b.mtime-a.mtime,short:(a,b)=>a.path.length-b.path.length||a.path.localeCompare(b.path),first:(a,b)=>a.id-b.id}[rule];return rs.slice().sort(k)[0].id}
+let dupShown=60,simShown=60,allShown=300;
+function renderDups(){
+  const el=$('#dupList');
+  if(!exact.length){el.innerHTML=`<div class="empty">${files.length?'No exact duplicates found. Every file has unique content.':'Add files or a folder to start. Exact duplicates show up here, grouped by identical SHA-256 hash.'}</div>`;return}
+  el.innerHTML=exact.slice(0,dupShown).map((g,i)=>{const k=keeper(g.ids);return`<div class="grp"><div class="gh"><span class="tag">${esc(g.cat)}</span><h3>${g.ids.length} identical copies · ${fmt(g.size)} each</h3><span>${fmt(g.size*(g.ids.length-1))} wasted</span><code title="${esc(g.hash)}">SHA-256 ${esc(g.hash.slice(0,12))}…</code><button class="ghost gsel" data-g="${i}">Select extras</button><button class="ghost gcmp" data-k="e" data-g="${i}">Compare</button></div>${g.ids.map(id=>row(byId.get(id),id===k)).join('')}</div>`}).join('')+(exact.length>dupShown?`<button class="ghost more" data-more="dup">Show ${Math.min(60,exact.length-dupShown)} more of ${exact.length-dupShown} remaining sets</button>`:'');
+}
+function renderSim(){
+  const el=$('#simList');
+  if(!similar.length){el.innerHTML=`<div class="empty">${files.length?'No near-duplicates found with the current settings.':'No near-duplicates yet.'}</div>`;return}
+  el.innerHTML=similar.slice(0,simShown).map((g,i)=>`<div class="grp"><div class="gh"><span class="tag k-${g.kind}">${{image:'image',text:'text',media:'media',name:'name'}[g.kind]}</span><h3>${esc(g.label)} · ${g.ids.length} files</h3>${g.score?`<span>${Math.round(g.score*100)}% match or better</span>`:''}<button class="ghost gcmp" data-k="s" data-g="${i}">Compare</button></div>${g.ids.map(id=>row(byId.get(id))).join('')}</div>`).join('')+(similar.length>simShown?`<button class="ghost more" data-more="sim">Show more (${similar.length-simShown} remaining)</button>`:'');
+}
+function filteredAll(){
+  const q=$('#q').value.trim().toLowerCase(),c=$('#fCat').value,d=$('#fDup').value,s=$('#fSort').value;
+  let l=(scanned.length?scanned:files).filter(r=>(!q||r.path.toLowerCase().includes(q))&&(!c||r.cat===c)&&(!d||(d==='d'?dupOf.has(r.id):d==='u'?!dupOf.has(r.id):selected.has(r.id))));
+  return l.sort(s==='size'?(a,b)=>b.size-a.size:s==='date'?(a,b)=>b.mtime-a.mtime:(a,b)=>a.path.localeCompare(b.path));
+}
+function renderAll(){
+  const l=filteredAll();
+  $('#allList').innerHTML=l.length?`<div class="grp">${l.slice(0,allShown).map(r=>row(r)).join('')}</div>`+(l.length>allShown?`<button class="ghost more" data-more="all">Show more (${(l.length-allShown).toLocaleString()} remaining)</button>`:''):`<div class="empty">${files.length?'No files match this filter.':'No files added yet.'}</div>`;
+}
+function sets(){
+  const extra=[],uniq=[];
+  const base=scanned.length?scanned:files;
+  for(const g of exact){const k=keeper(g.ids);g.ids.forEach(id=>id!==k&&extra.push(id))}
+  const ex=new Set(extra);base.forEach(r=>!ex.has(r.id)&&uniq.push(r.id));
+  return{extra,uniq,all:base.map(r=>r.id),sel:[...selected]};
+}
+function render(){
+  const base=scanned.length?scanned:files;
+  const dirs=new Set();base.forEach(r=>{const p=r.path.split('/');for(let i=1;i<p.length;i++)dirs.add(p.slice(0,i).join('/'))});
+  const total=base.reduce((s,r)=>s+r.size,0),S=sets(),wasted=S.extra.reduce((s,id)=>s+byId.get(id).size,0);
+  $('#sFiles').textContent=base.length.toLocaleString();$('#sDirs').textContent=dirs.size.toLocaleString();$('#sSize').textContent=fmt(total);
+  $('#sSets').textContent=exact.length.toLocaleString();$('#sDups').textContent=S.extra.length.toLocaleString();$('#sSave').textContent=fmt(wasted);$('#sSim').textContent=similar.length.toLocaleString();
+  $('#tDups').textContent=exact.length?'('+exact.length+')':'';$('#tSim').textContent=similar.length?'('+similar.length+')':'';$('#tAll').textContent=base.length?'('+base.length.toLocaleString()+')':'';
+  const ex=new Set(S.extra),bt={};CATS.forEach(c=>bt[c]={n:0,s:0,d:0});base.forEach(r=>{const t=bt[r.cat];t.n++;t.s+=r.size;if(ex.has(r.id))t.d+=r.size});
+  const max=Math.max(1,...CATS.map(c=>bt[c].s));
+  $('#typesWrap').hidden=!base.length;
+  $('#types').innerHTML=CATS.filter(c=>bt[c].n).map(c=>{const t=bt[c];return`<div class="t"><b>${c[0].toUpperCase()+c.slice(1)}</b><div class="tr"><i style="width:${(t.s-t.d)/max*100}%"></i><em style="width:${t.d/max*100}%"></em></div><span>${t.n.toLocaleString()} files · ${fmt(t.s)}</span></div>`}).join('');
+  const fc=$('#fCat'),cur=fc.value;fc.innerHTML='<option value="">All types</option>'+CATS.filter(c=>bt[c].n).map(c=>`<option value="${c}">${c}</option>`).join('');fc.value=cur;
+  $('#pathList').innerHTML=base.slice(0,5000).map(r=>`<option value="${esc(r.path)}">`).join('');
+  $('#nExtra').textContent='('+S.extra.length+')';$('#nUniq').textContent='('+S.uniq.length+')';$('#nAllZ').textContent='('+S.all.length+')';
+  renderDups();renderSim();renderAll();selBar();
+}
+function selBar(){
+  const n=selected.size,sz=[...selected].reduce((s,id)=>s+(byId.get(id)?.size||0),0);
+  $('#selbar').hidden=!n;$('#selInfo').textContent=`${n.toLocaleString()} selected · ${fmt(sz)}`;$('#selCmp').disabled=n!==2;$('#nSel').textContent='('+n+')';
+}
+function setSel(id,on){on?selected.add(id):selected.delete(id);$$(`.pick[data-id="${id}"]`).forEach(c=>{c.checked=on;c.closest('.row').classList.toggle('on',on)})}
+
+/* ---------- events ---------- */
+document.addEventListener('change',e=>{if(e.target.classList.contains('pick')){setSel(+e.target.dataset.id,e.target.checked);selBar()}});
+document.addEventListener('click',e=>{
+  const t=e.target.closest('button');if(!t)return;
+  if(t.classList.contains('pv'))return preview(byId.get(+t.dataset.id));
+  if(t.classList.contains('gsel')){const g=exact[+t.dataset.g],k=keeper(g.ids);g.ids.forEach(id=>setSel(id,id!==k));selBar();return}
+  if(t.classList.contains('gcmp')){const g=(t.dataset.k==='e'?exact:similar)[+t.dataset.g];startCompare(byId.get(g.ids[0]),byId.get(g.ids[1]));return}
+  if(t.dataset.more){if(t.dataset.more==='dup'){dupShown+=60;renderDups()}else if(t.dataset.more==='sim'){simShown+=60;renderSim()}else{allShown+=300;renderAll()}}
+});
+$$('.tabs button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
+function tab(n){$$('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===n));$$('.panel').forEach(p=>p.hidden=p.id!=='p-'+n)}
+$('#keepRule').onchange=()=>{renderDups();render()};
+$('#autoSel').onclick=()=>{if(!exact.length)return toast('No duplicate sets to select from');for(const g of exact){const k=keeper(g.ids);g.ids.forEach(id=>setSel(id,id!==k))}selBar();toast(`Selected ${selected.size} extra copies; one copy of each set is kept`)};
+$('#selNone').onclick=()=>{[...selected].forEach(id=>setSel(id,false));selBar()};
+$('#selZip').onclick=()=>{tab('zip');$('input[name=src][value=sel]').checked=true;$('#zipGo').focus()};
+$('#selCmp').onclick=()=>{const[a,b]=[...selected].map(i=>byId.get(i));startCompare(a,b)};
+let qT;['q','fCat','fDup','fSort'].forEach(id=>$('#'+id).addEventListener('input',()=>{clearTimeout(qT);qT=setTimeout(()=>{allShown=300;renderAll()},120)}));
+$('#selVisible').onclick=()=>{const l=filteredAll();l.forEach(r=>setSel(r.id,true));selBar();toast(`Selected ${l.length.toLocaleString()} files`)};
+addEventListener('claude:export',e=>e.detail.setRows('#allList',filteredAll().map(r=>({Path:r.path,Type:r.cat,Size:fmt(r.size),Modified:ymd(r.mtime),'SHA-256':r.hash||'',Duplicate:dupOf.has(r.id)?'yes':'no',Selected:selected.has(r.id)?'yes':'no'}))));
+
+/* ---------- toast, download ---------- */
+let tT;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),2800)}
+let dl=null;try{window.claude?.use?.('downloads')?.then(d=>dl=d).catch(()=>{})}catch(e){}
+async function save(name,blob){
+  if(dl){try{await dl.save({filename:name,data:blob});return}catch(e){try{await dl.save({filename:name,data:new Uint8Array(await blob.arrayBuffer())});return}catch(e2){toast('Download was not saved');return}}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+const csvCell=v=>'"'+String(v).replace(/"/g,'""')+'"';
+function csv(rows){return new Blob(['\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv'})}
+$('#exportCsv').onclick=()=>{
+  if(!exact.length&&!similar.length)return toast('Nothing to export yet');
+  const rows=[['Group','Kind','Detail','Path','Size (bytes)','Modified','SHA-256','Suggested action']];
+  exact.forEach((g,i)=>{const k=keeper(g.ids);g.ids.forEach(id=>{const r=byId.get(id);rows.push(['D'+(i+1),'exact duplicate',g.ids.length+' copies',r.path,r.size,ymd(r.mtime),r.hash,id===k?'keep':'remove'])})});
+  similar.forEach((g,i)=>g.ids.forEach(id=>{const r=byId.get(id);rows.push(['S'+(i+1),g.kind,g.label,r.path,r.size,ymd(r.mtime),r.hash||'','review'])}));
+  save('filesift-duplicates.csv',csv(rows));
+};
+$('#selCsv').onclick=()=>save('filesift-selection.csv',csv([['Path','Size (bytes)','Modified','SHA-256'],...[...selected].map(id=>{const r=byId.get(id);return[r.path,r.size,ymd(r.mtime),r.hash||'']})]));
+
+/* ---------- preview ---------- */
+const dlg=$('#dlg');$('#dlgX').onclick=()=>dlg.close();dlg.addEventListener('close',()=>{$('#dlgB').innerHTML=''});
+async function preview(r){
+  $('#dlgT').textContent=r.path;const b=$('#dlgB');b.innerHTML='<p>Loading…</p>';dlg.showModal();
+  const info=`<p class="note">${fmt(r.size)} · ${esc(r.cat)} · modified ${ymd(r.mtime)}${r.hash?` · SHA-256 <code>${esc(r.hash)}</code>`:''}</p>`;
+  try{
+    if(r.cat==='image'&&(DECODE.has(r.ext)||r.ext==='svg'))b.innerHTML=`<img src="${url(r)}" alt="">`+info;
+    else if(r.cat==='video')b.innerHTML=`<video src="${url(r)}" controls></video>`+info;
+    else if(r.cat==='audio')b.innerHTML=`<audio src="${url(r)}" controls style="width:100%"></audio>`+info;
+    else if(TEXTY.has(r.ext)||r.size<2e6&&/^text\//.test(r.file.type)){const t=await r.file.slice(0,60000).text();b.innerHTML=info+`<pre>${esc(t)}${r.size>60000?'\n…':''}</pre>`}
+    else{const u=new Uint8Array(await r.file.slice(0,512).arrayBuffer());let s='';for(let i=0;i<u.length;i+=16){const c=[...u.slice(i,i+16)];s+=i.toString(16).padStart(6,'0')+'  '+c.map(x=>x.toString(16).padStart(2,'0')).join(' ').padEnd(48)+'  '+c.map(x=>x>31&&x<127?String.fromCharCode(x):'.').join('')+'\n'}b.innerHTML=info+'<p class="note">No built-in viewer for this format. First 512 bytes:</p><pre>'+esc(s)+'</pre>'}
+  }catch(e){b.innerHTML=info+'<p>Could not preview this file.</p>'}
+}
+
+/* ---------- compare ---------- */
+function findPath(p){p=p.trim();return files.find(r=>r.path===p)||files.find(r=>r.path.toLowerCase().endsWith(p.toLowerCase()))}
+$('#cmpGo').onclick=()=>{const a=findPath($('#cmpA').value),b=findPath($('#cmpB').value);if(!a||!b)return toast('Pick two files from the list');startCompare(a,b)};
+function startCompare(a,b){if(!a||!b)return;$('#cmpA').value=a.path;$('#cmpB').value=b.path;tab('cmp');compare(a,b)}
+async function byteSim(a,b){
+  const L=Math.max(a.size,b.size),M=Math.min(a.size,b.size);if(!L)return{sim:1,first:-1,sampled:false};
+  const cap=24*2**20;
+  if(L<=cap){const[x,y]=(await Promise.all([a.file.arrayBuffer(),b.file.arrayBuffer()])).map(z=>new Uint8Array(z));let eq=0,first=-1;for(let i=0;i<M;i++){if(x[i]===y[i])eq++;else if(first<0)first=i}if(first<0&&a.size!==b.size)first=M;return{sim:eq/L,first,sampled:false}}
+  const W=4096,N=256;let eq=0,tot=0,first=-1;
+  for(let k=0;k<N;k++){const o=Math.floor((M-W)*k/(N-1));const[x,y]=(await Promise.all([a.file.slice(o,o+W).arrayBuffer(),b.file.slice(o,o+W).arrayBuffer()])).map(z=>new Uint8Array(z));for(let i=0;i<x.length;i++){tot++;if(x[i]===y[i])eq++;else if(first<0)first=o+i}}
+  return{sim:eq/tot*(M/L),first,sampled:true};
+}
+function lineDiff(a,b){
+  let p=0;while(p<a.length&&p<b.length&&a[p]===b[p])p++;
+  let s=0;while(s<a.length-p&&s<b.length-p&&a[a.length-1-s]===b[b.length-1-s])s++;
+  const A=a.slice(p,a.length-s).slice(0,2500),B=b.slice(p,b.length-s).slice(0,2500),n=A.length,m=B.length,W=m+1,dp=new Uint32Array((n+1)*W);
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)dp[i*W+j]=A[i]===B[j]?dp[(i+1)*W+j+1]+1:Math.max(dp[(i+1)*W+j],dp[i*W+j+1]);
+  const out=a.slice(0,p).map(l=>[' ',l]);let i=0,j=0;
+  while(i<n&&j<m){if(A[i]===B[j]){out.push([' ',A[i]]);i++;j++}else if(dp[(i+1)*W+j]>=dp[i*W+j+1])out.push(['-',A[i++]]);else out.push(['+',B[j++]])}
+  while(i<n)out.push(['-',A[i++]]);while(j<m)out.push(['+',B[j++]]);
+  a.slice(a.length-s).forEach(l=>out.push([' ',l]));return out;
+}
+async function compare(a,b){
+  const o=$('#cmpOut');o.innerHTML='<div class="empty">Comparing…</div>';
+  try{
+    if(!a.hash)a.hash=await fullHash(a.file);if(!b.hash)b.hash=await fullHash(b.file);
+    const same=a.size===b.size&&a.hash===b.hash;
+    let h=`<div class="verdict ${same?'same':'no'}">${same?'Identical: same size and same SHA-256 hash, byte for byte.':'Different files: the content does not match exactly.'}</div>`;
+    const tr=(k,x,y)=>`<tr><th>${k}</th><td>${x}</td><td>${y}</td></tr>`;
+    h+=`<div class="scroll"><table><thead><tr><th></th><th>File A</th><th>File B</th></tr></thead><tbody>${tr('Path',esc(a.path),esc(b.path))}${tr('Size',fmt(a.size)+` <span class="note">(${a.size.toLocaleString()} B)</span>`,fmt(b.size)+` <span class="note">(${b.size.toLocaleString()} B)</span>`)}${tr('Type',esc(a.cat+(a.ext?' · .'+a.ext:'')),esc(b.cat+(b.ext?' · .'+b.ext:'')))}${tr('Modified',new Date(a.mtime).toLocaleString(),new Date(b.mtime).toLocaleString())}${tr('SHA-256','<code>'+esc(a.hash)+'</code>','<code>'+esc(b.hash)+'</code>')}</tbody></table></div>`;
+    if(!same){
+      const bs=await byteSim(a,b);
+      h+=`<h3 style="margin:18px 0 6px;font-size:18px">Byte similarity: ${(bs.sim*100).toFixed(1)}%${bs.sampled?' (sampled)':''}</h3><div class="meter"><i style="width:${bs.sim*100}%"></i></div><p class="note">${bs.first>=0?'First difference at byte offset '+bs.first.toLocaleString()+'. ':''}Measured position by position, so an insertion near the start lowers this score even if most content is shared.</p>`;
+    }
+    if(DECODE.has(a.ext)&&DECODE.has(b.ext)){
+      if(a.ph===undefined||a.ph===null)await imgSig(a).catch(()=>{});if(b.ph===undefined||b.ph===null)await imgSig(b).catch(()=>{});
+      const[x,y]=await Promise.all([createImageBitmap(a.file),createImageBitmap(b.file)]);
+      const S=160,ca=document.createElement('canvas');ca.width=ca.height=S;const c=ca.getContext('2d',{willReadFrequently:true});
+      c.drawImage(x,0,0,S,S);const da=c.getImageData(0,0,S,S).data;c.drawImage(y,0,0,S,S);const db=c.getImageData(0,0,S,S).data;
+      const hm=c.createImageData(S,S);let tot=0;
+      for(let i=0;i<da.length;i+=4){const d=(Math.abs(da[i]-db[i])+Math.abs(da[i+1]-db[i+1])+Math.abs(da[i+2]-db[i+2]))/3;tot+=d;const v=Math.min(255,d*3);hm.data[i]=v;hm.data[i+1]=v*.25;hm.data[i+2]=40;hm.data[i+3]=255}
+      c.putImageData(hm,0,0);x.close&&x.close();y.close&&y.close();
+      const pd=tot/(S*S)/255,hd=a.ph&&b.ph?hdist(a.ph,b.ph):null;
+      h+=`<h3 style="margin:18px 0 6px;font-size:18px">Visual comparison</h3><p class="note">Pixel difference ${(pd*100).toFixed(1)}% after scaling both to the same size${hd!==null?` · perceptual fingerprint distance ${hd} of 64 (${hd<=4?'near-identical':hd<=10?'very similar':hd<=18?'somewhat similar':'different'})`:''}.</p><div class="side"><figure><img src="${url(a)}" alt=""><figcaption>A · ${a.meta?.w||'?'}×${a.meta?.h||'?'}</figcaption></figure><figure><img src="${url(b)}" alt=""><figcaption>B · ${b.meta?.w||'?'}×${b.meta?.h||'?'}</figcaption></figure><figure id="hmFig"><figcaption>Difference heat map (brighter means more change)</figcaption></figure></div>`;
+      o.innerHTML=h;$('#hmFig').prepend(ca);return;
+    }
+    if(TEXTY.has(a.ext)&&TEXTY.has(b.ext)&&a.size<6e6&&b.size<6e6&&!same){
+      const[ta,tb]=await Promise.all([a.file.text(),b.file.text()]);
+      const la=ta.replace(/\r\n?/g,'\n').split('\n'),lb=tb.replace(/\r\n?/g,'\n').split('\n');
+      const d=lineDiff(la,lb),add=d.filter(x=>x[0]==='+').length,del=d.filter(x=>x[0]==='-').length,keep=d.length-add-del;
+      let html='',run=[];const flush=()=>{if(run.length>8){html+=run.slice(0,3).map(l=>`<div>  ${esc(l)}</div>`).join('')+`<div class="s">  … ${run.length-6} unchanged lines …</div>`+run.slice(-3).map(l=>`<div>  ${esc(l)}</div>`).join('')}else html+=run.map(l=>`<div>  ${esc(l)}</div>`).join('');run=[]};
+      let shown=0;for(const[k,l]of d){if(shown>3000)break;if(k===' ')run.push(l);else{flush();html+=`<div class="${k==='+'?'a':'d'}">${k} ${esc(l)}</div>`;shown++}}flush();
+      h+=`<h3 style="margin:18px 0 6px;font-size:18px">Line diff: ${keep.toLocaleString()} unchanged, <span style="color:var(--ok)">+${add}</span>, <span style="color:var(--hot)">−${del}</span> (${Math.round(keep/Math.max(1,keep+Math.max(add,del))*100)}% similar)</h3><div class="diff">${html}</div>`;
+    }
+    if((a.cat==='video'||a.cat==='audio')&&(b.cat==='video'||b.cat==='audio')){
+      if(!a.md)await mediaSig(a);if(!b.md)await mediaSig(b);
+      const m=r=>r.meta?.dur?`${dur(r.meta.dur)}${r.meta.w?' · '+r.meta.w+'×'+r.meta.h:''} · ${Math.round(r.size*8/r.meta.dur/1000).toLocaleString()} kbps`:'unknown';
+      h+=`<h3 style="margin:18px 0 6px;font-size:18px">Media</h3><div class="side"><figure>${a.cat==='video'?`<video src="${url(a)}" controls></video>`:`<audio src="${url(a)}" controls style="width:100%"></audio>`}<figcaption>A · ${esc(m(a))}</figcaption></figure><figure>${b.cat==='video'?`<video src="${url(b)}" controls></video>`:`<audio src="${url(b)}" controls style="width:100%"></audio>`}<figcaption>B · ${esc(m(b))}</figcaption></figure></div>`;
+    }
+    o.innerHTML=h;
+  }catch(e){o.innerHTML=`<div class="empty">Could not compare these files: ${esc(e.message)}</div>`}
+}
+
+/* ---------- ZIP writer ---------- */
+const CRCT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+async function crcOf(blob){let c=0xffffffff;const rd=blob.stream().getReader();for(;;){const{done,value}=await rd.read();if(done)break;if(cancel){rd.cancel();throw CANCEL}for(let i=0;i<value.length;i++)c=CRCT[(c^value[i])&255]^(c>>>8)}return(c^0xffffffff)>>>0}
+const canDeflate=typeof CompressionStream!=='undefined';
+async function deflate(blob){return new Response(blob.stream().pipeThrough(new CompressionStream('deflate-raw'))).blob()}
+function dos(t){const d=new Date(t);let y=d.getFullYear();if(y<1980)return[0,33];return[(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),((y-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate()]}
+async function buildZip(recs,opt,onFile){
+  const enc=new TextEncoder(),parts=[],cd=[];let off=0;const per=[];
+  if(recs.length>65535)throw new Error('More than 65,535 files: choose "one archive per top-level folder" or pack fewer files.');
+  for(const r of recs){
+    if(cancel)throw CANCEL;
+    const name=enc.encode(r.zipPath),crc=await crcOf(r.file);let data=r.file,method=0;
+    if(opt.deflate&&canDeflate&&r.size>0&&!(opt.smart&&PACKED.has(r.ext))){const z=await deflate(r.file);if(z.size<r.size){data=z;method=8}}
+    const[tm,dt]=dos(r.mtime),h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(8,method,true);h.setUint16(10,tm,true);h.setUint16(12,dt,true);h.setUint32(14,crc,true);h.setUint32(18,data.size,true);h.setUint32(22,r.size,true);h.setUint16(26,name.length,true);h.setUint16(28,0,true);
+    const c=new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(10,method,true);c.setUint16(12,tm,true);c.setUint16(14,dt,true);c.setUint32(16,crc,true);c.setUint32(20,data.size,true);c.setUint32(24,r.size,true);c.setUint16(28,name.length,true);c.setUint32(42,off,true);
+    parts.push(h.buffer,name,data);cd.push(c.buffer,name);off+=30+name.length+data.size;
+    if(off>0xffffffff)throw new Error('Archive would exceed 4 GB: split it per top-level folder or pack fewer files.');
+    per.push({r,c:data.size,method});onFile(r);
+  }
+  const cdSize=cd.reduce((s,x)=>s+x.byteLength,0),e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,recs.length,true);e.setUint16(10,recs.length,true);e.setUint32(12,cdSize,true);e.setUint32(16,off,true);
+  return{blob:new Blob([...parts,...cd,e.buffer],{type:'application/zip'}),per};
+}
+const archives=[];
+$('#zipGo').onclick=async()=>{
+  if(busy)return toast('Please wait for the current task to finish');
+  const S=sets(),src=$('input[name=src]:checked').value,ids=S[src];
+  if(!ids.length)return toast(src==='sel'?'Select some files first':'Nothing in that set yet');
+  const recs=ids.map(i=>byId.get(i)).filter(Boolean);
+  const used=new Set();recs.forEach(r=>{let p=r.path,k=1;while(used.has(p.toLowerCase())){const d=r.path.lastIndexOf('.');p=d>r.path.lastIndexOf('/')?r.path.slice(0,d)+' ('+(k++)+')'+r.path.slice(d):r.path+' ('+(k++)+')'}used.add(p.toLowerCase());r.zipPath=p});
+  const split=$('input[name=split]:checked').value==='top',opt={deflate:$('input[name=meth]:checked').value==='deflate',smart:$('#smart').checked};
+  const base=($('#zipName').value.trim()||'filesift-archive').replace(/[^\p{L}\p{N} ._-]+/gu,'-').replace(/\.zip$/i,'');
+  const groups=split?groupBy(recs,r=>r.path.includes('/')?r.path.split('/')[0]:'(loose files)'):new Map([[base,recs]]);
+  busy=true;cancel=false;showProg(true);$('#zipGo').disabled=true;archives.length=0;
+  const t0=performance.now(),total=recs.reduce((s,r)=>s+r.size,0);let doneB=0,doneN=0;const byCat={};
+  try{
+    for(const[k,g]of groups){
+      const{blob,per}=await buildZip(g,opt,r=>{doneB+=r.size;doneN++;progress('Compressing',doneN,recs.length,fmt(doneB)+' of '+fmt(total))});
+      per.forEach(p=>{const c=byCat[p.r.cat]||(byCat[p.r.cat]={o:0,c:0});c.o+=p.r.size;c.c+=p.c});
+      archives.push({name:(split?base+'-'+k.replace(/[^\p{L}\p{N} ._-]+/gu,'-'):base)+'.zip',blob,n:g.length,orig:g.reduce((s,r)=>s+r.size,0)});
+    }
+    const comp=archives.reduce((s,a)=>s+a.blob.size,0),saved=total-comp,secs=(performance.now()-t0)/1000;
+    const max=Math.max(1,...Object.values(byCat).map(c=>c.o));
+    $('#zipOut').innerHTML=`<div class="zres"><div class="big"><div><b>${recs.length.toLocaleString()}</b><span>files packed</span></div><div><b>${fmt(total)}</b><span>original size</span></div><div><b>${fmt(comp)}</b><span>archive size</span></div><div><b style="color:var(--ok)">${total?(Math.max(0,saved)/total*100).toFixed(1):0}%</b><span>saved (${fmt(Math.max(0,saved))})</span></div><div><b>${total?(comp/total).toFixed(2):'1.00'}</b><span>ratio, compressed ÷ original</span></div><div><b>${secs.toFixed(1)} s</b><span>time taken</span></div></div>
+      <div style="padding:14px 16px;border-top:1px solid var(--line)"><div class="legend">Per type <i style="background:var(--zone);outline:1px solid var(--line)"></i>original <i style="background:var(--bt)"></i>compressed</div><div class="types">${Object.entries(byCat).map(([c,v])=>`<div class="t"><b>${c}</b><div class="tr" style="position:relative"><span style="position:absolute;inset:0 auto 0 0;width:${v.o/max*100}%;outline:1px solid var(--line);border-radius:4px"></span><i style="width:${v.c/max*100}%"></i></div><span>${fmt(v.o)} → ${fmt(v.c)}</span></div>`).join('')}</div>${!canDeflate?'<p class="note">This browser has no built-in Deflate, so files were stored uncompressed.</p>':''}</div>
+      ${archives.map((a,i)=>`<div class="arc"><span class="grow"><b>${esc(a.name)}</b> · ${a.n.toLocaleString()} files · ${fmt(a.orig)} → ${fmt(a.blob.size)}</span><button class="zdl" data-i="${i}">Download</button></div>`).join('')}</div><p class="note">If a download doesn't start, open this page in its own browser tab and try again.</p>`;
+    $$('.zdl').forEach(b=>b.onclick=()=>{const a=archives[+b.dataset.i];save(a.name,a.blob)});
+    toast('Archive ready');
+  }catch(e){if(e===CANCEL)toast('Compression cancelled');else toast(e.message)}
+  busy=false;showProg(false);$('#zipGo').disabled=false;
+};
+
+render();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
